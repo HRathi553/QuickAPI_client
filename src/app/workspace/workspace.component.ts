@@ -17,6 +17,7 @@ export class WorkspaceComponent implements OnInit {
   loading = false;
   sharing = false;
   sharedUrl = '';
+  history: any[] = [];
 
   methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
   bodyTypes = ['none', 'json', 'form-data', 'urlencoded', 'binary'];
@@ -44,6 +45,12 @@ export class WorkspaceComponent implements OnInit {
   ) {}
 
   ngOnInit() {
+    // Load history from localStorage
+    const savedHistory = localStorage.getItem('quickapi_history');
+    if (savedHistory) {
+      try { this.history = JSON.parse(savedHistory); } catch (e) {}
+    }
+
     this.route.paramMap.subscribe(params => {
       this.shareId = params.get('id');
       if (this.shareId) {
@@ -170,6 +177,7 @@ export class WorkspaceComponent implements OnInit {
       next: (res: any) => {
         this.response = res;
         this.loading = false;
+        this.saveToHistory();
         this.cdr.detectChanges();
       },
       error: (err) => {
@@ -181,6 +189,7 @@ export class WorkspaceComponent implements OnInit {
            data: err.error || err.message
         };
         this.loading = false;
+        this.saveToHistory(); // Also log failed network requests to history
         this.cdr.detectChanges();
       }
     });
@@ -258,5 +267,116 @@ export class WorkspaceComponent implements OnInit {
   objectKeys(obj: any) {
     if (!obj) return [];
     return Object.keys(obj);
+  }
+
+  handleTextareaTab(event: any) {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const textarea = event.target;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+
+      // Insert two spaces instead of a raw "\t" to keep JSON formatted cleanly
+      this.request.body = this.request.body.substring(0, start) + '  ' + this.request.body.substring(end);
+
+      // We need to wait for Angular bindings to update the DOM, then restore cursor
+      setTimeout(() => {
+        textarea.selectionStart = textarea.selectionEnd = start + 2;
+      }, 0);
+    }
+  }
+
+  saveToHistory() {
+    if (this.isReadOnly) return;
+    const historyItem = {
+      id: new Date().getTime().toString(),
+      request: JSON.parse(JSON.stringify(this.request)),
+      response: {
+         status: this.response.status,
+         time: this.response.time,
+         headers: this.response.headers, // Important!
+         data: this.response.data
+      },
+      timestamp: new Date().toISOString()
+    };
+    
+    // Clear actual File objects from cloned config or it will break storage
+    if (historyItem.request.formFields) {
+       historyItem.request.formFields.forEach((f: any) => f.fileObj = null);
+    }
+    historyItem.request.binaryFile = null;
+
+    // Deduplication logic: Check if identical to the very last recorded request
+    if (this.history.length > 0) {
+      const last = this.history[0];
+      const isSameRequest = JSON.stringify(last.request) === JSON.stringify(historyItem.request);
+      const isSameResponseStatus = last.response.status === historyItem.response.status;
+      const isSameResponseData = JSON.stringify(last.response.data) === JSON.stringify(historyItem.response.data);
+
+      if (isSameRequest && isSameResponseStatus && isSameResponseData) {
+         // It's a duplicate! Just replace the last entry to refresh the timestamp and headers/timing metrics
+         this.history[0] = historyItem;
+         localStorage.setItem('quickapi_history', JSON.stringify(this.history));
+         return;
+      }
+    }
+
+    this.history.unshift(historyItem);
+    if (this.history.length > 30) {
+      this.history = this.history.slice(0, 30);
+    }
+    localStorage.setItem('quickapi_history', JSON.stringify(this.history));
+  }
+
+  loadHistoryItem(item: any) {
+    if (this.isReadOnly) {
+      this.isReadOnly = false;
+      this.shareId = null;
+      this.router.navigate(['/']);
+    }
+    this.request = JSON.parse(JSON.stringify(item.request));
+    this.response = item.response;
+    this.sharedUrl = '';
+    this.cdr.detectChanges();
+  }
+
+  clearHistory() {
+    if (confirm('Are you sure you want to clear your local request history?')) {
+      this.history = [];
+      localStorage.removeItem('quickapi_history');
+      this.cdr.detectChanges();
+    }
+  }
+
+  newRequest() {
+    if (this.isReadOnly) {
+      this.isReadOnly = false;
+      this.shareId = null;
+      this.router.navigate(['/']);
+    }
+    this.request = {
+      method: 'GET',
+      url: '',
+      bodyType: 'none',
+      headers: [{ key: '', value: '' }] as any[],
+      body: '',
+      formFields: [{ key: '', type: 'text', value: '', fileObj: null as any }] as any[],
+      binaryFile: null as any
+    };
+    this.response = null;
+    this.sharedUrl = '';
+    this.activeBuilderTab = 'headers';
+    this.cdr.detectChanges();
+  }
+
+  forkRequest() {
+    // Drop the visitor out of Read-Only mode and into the Editor
+    this.isReadOnly = false;
+    this.shareId = null;
+    
+    // Using window.history instead of router.navigate precisely to prevent the Angular
+    // Router from destroying and completely recreating the component with blank fields!
+    window.history.replaceState({}, '', '/');
+    this.cdr.detectChanges();
   }
 }

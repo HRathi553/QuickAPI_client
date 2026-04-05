@@ -1,7 +1,10 @@
 <div class="layout-header">
   <div class="brand">🚀 <span>QuickAPI</span> - Lightweight API Debugger</div>
   <div style="flex: 1"></div>
-  <div *ngIf="isReadOnly" class="badge-info">READ ONLY VIEW</div>
+  <div *ngIf="isReadOnly" style="display: flex; gap: 10px; align-items: center;">
+    <button (click)="forkRequest()" style="background-color: var(--bg-panel); color: #fff; border-color: var(--accent-color);">Fork / Edit Request ✍️</button>
+    <div class="badge-info">READ ONLY VIEW</div>
+  </div>
   <div *ngIf="!isReadOnly && response && !sharing && !sharedUrl">
     <button (click)="shareRequest()">Share Request Snapshot 🔗</button>
   </div>
@@ -12,8 +15,30 @@
   </div>
 </div>
 
-<div class="workspace-grid">
-  <!-- Left Panel: Request Builder -->
+<div class="layout-body has-sidebar">
+  <!-- History Sidebar -->
+  <div class="history-sidebar">
+    <div class="history-header">
+      <span>History</span>
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <button class="clear-btn" style="color: var(--accent-color); font-weight: 600;" title="Create New Request" (click)="newRequest()">+ New</button>
+        <button class="clear-btn" (click)="clearHistory()" *ngIf="history.length > 0">Clear</button>
+      </div>
+    </div>
+    <div class="history-list">
+      <div class="history-item" *ngFor="let item of history" (click)="loadHistoryItem(item)">
+        <div class="hi-top">
+          <span class="hi-method" [ngClass]="item.request.method">{{ item.request.method }}</span>
+          <span class="hi-status" [ngClass]="{'success': item.response?.status >= 200 && item.response?.status < 300, 'error': item.response?.status >= 400}">{{ item.response?.status || 'ERR' }}</span>
+        </div>
+        <div class="hi-url" [title]="item.request.url">{{ item.request.url || 'Empty URL' }}</div>
+      </div>
+      <div *ngIf="history.length === 0" class="empty-history">No history yet</div>
+    </div>
+  </div>
+
+  <div class="workspace-grid">
+    <!-- Left Panel: Request Builder -->
   <div class="panel">
     <div class="panel-header">Request Builder</div>
     <div class="panel-content">
@@ -56,7 +81,7 @@
         </div>
 
         <div *ngIf="request.bodyType === 'json' || request.bodyType === 'urlencoded'">
-          <textarea style="width: 100%; height: 300px;" placeholder="Enter {{request.bodyType}} content here..." [(ngModel)]="request.body" [disabled]="isReadOnly"></textarea>
+          <textarea style="width: 100%; height: 300px;" placeholder="Enter {{request.bodyType}} content here..." [(ngModel)]="request.body" [disabled]="isReadOnly" (keydown)="handleTextareaTab($event)"></textarea>
         </div>
 
         <div *ngIf="request.bodyType === 'form-data'">
@@ -127,5 +152,5 @@
         </div>
       </div>
     </div>
-  </div>
 </div>
+</div></div>
