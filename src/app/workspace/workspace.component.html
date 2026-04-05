@@ -1,0 +1,131 @@
+<div class="layout-header">
+  <div class="brand">🚀 <span>QuickAPI</span> - Lightweight API Debugger</div>
+  <div style="flex: 1"></div>
+  <div *ngIf="isReadOnly" class="badge-info">READ ONLY VIEW</div>
+  <div *ngIf="!isReadOnly && response && !sharing && !sharedUrl">
+    <button (click)="shareRequest()">Share Request Snapshot 🔗</button>
+  </div>
+  <div *ngIf="sharing" style="margin-left: 10px; font-size: 13px; color: var(--accent-color);">Generating Link...</div>
+  <div *ngIf="sharedUrl" style="display: flex; gap: 8px; align-items: center;">
+    <input type="text" readonly [value]="sharedUrl" style="width: 250px" />
+    <span class="badge-info">Link Copied!</span>
+  </div>
+</div>
+
+<div class="workspace-grid">
+  <!-- Left Panel: Request Builder -->
+  <div class="panel">
+    <div class="panel-header">Request Builder</div>
+    <div class="panel-content">
+      <div class="url-bar">
+        <select [(ngModel)]="request.method" [disabled]="isReadOnly">
+          <option *ngFor="let m of methods" [value]="m">{{m}}</option>
+        </select>
+        <input type="text" placeholder="https://api.example.com/v1/users" [(ngModel)]="request.url" [disabled]="isReadOnly" />
+        <button class="primary" *ngIf="!isReadOnly" (click)="sendRequest()" [disabled]="loading || !request.url">
+          {{loading ? 'Sending...' : 'Send API Request'}}
+        </button>
+      </div>
+
+      <div class="tabs">
+        <div class="tab" [class.active]="activeBuilderTab === 'headers'" (click)="activeBuilderTab = 'headers'">Headers</div>
+        <div class="tab" [class.active]="activeBuilderTab === 'body'" (click)="activeBuilderTab = 'body'">Body</div>
+      </div>
+
+      <!-- Headers Tab -->
+      <div *ngIf="activeBuilderTab === 'headers'">
+        <div *ngFor="let h of request.headers; let i = index" class="table-input">
+          <input type="text" placeholder="Key (e.g. Authorization)" [(ngModel)]="h.key" [disabled]="isReadOnly" />
+          <input type="text" placeholder="Value" [(ngModel)]="h.value" [disabled]="isReadOnly" />
+          <button *ngIf="!isReadOnly" (click)="removeHeader(i)">X</button>
+        </div>
+        <button *ngIf="!isReadOnly" (click)="addHeader()" style="margin-top: 8px">+ Add Header</button>
+      </div>
+
+      <!-- Body Tab -->
+      <div *ngIf="activeBuilderTab === 'body'">
+        <div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center">
+          <span style="font-size: 13px; color: var(--text-secondary)">Body Type:</span>
+          <select [(ngModel)]="request.bodyType" style="width: 150px" [disabled]="isReadOnly">
+            <option *ngFor="let bt of bodyTypes" [value]="bt">{{bt}}</option>
+          </select>
+        </div>
+
+        <div *ngIf="request.bodyType === 'none'" class="empty-state">
+          This request does not have a body.
+        </div>
+
+        <div *ngIf="request.bodyType === 'json' || request.bodyType === 'urlencoded'">
+          <textarea style="width: 100%; height: 300px;" placeholder="Enter {{request.bodyType}} content here..." [(ngModel)]="request.body" [disabled]="isReadOnly"></textarea>
+        </div>
+
+        <div *ngIf="request.bodyType === 'form-data'">
+          <div *ngFor="let f of request.formFields; let i = index" class="table-input">
+            <input type="text" placeholder="Key" [(ngModel)]="f.key" [disabled]="isReadOnly" />
+            <select style="width: 80px" [(ngModel)]="f.type" [disabled]="isReadOnly">
+              <option value="text">Text</option>
+              <option value="file">File</option>
+            </select>
+            <input *ngIf="f.type === 'text'" type="text" placeholder="Value" [(ngModel)]="f.value" [disabled]="isReadOnly" />
+            <input *ngIf="f.type === 'file' && !isReadOnly" type="file" (change)="onFileChange($event, f)" />
+            <div *ngIf="f.type === 'file' && isReadOnly" style="flex: 1; padding: 8px; color: var(--accent-color); font-size: 13px;">
+              {{f.value || '[File Placeholder]'}}
+            </div>
+            <button *ngIf="!isReadOnly" (click)="removeFormField(i)">X</button>
+          </div>
+          <button *ngIf="!isReadOnly" (click)="addFormField()" style="margin-top: 8px">+ Add Field</button>
+        </div>
+
+        <div *ngIf="request.bodyType === 'binary'">
+          <div *ngIf="!isReadOnly">
+            <input type="file" (change)="onBinaryFileChange($event)" />
+          </div>
+          <div *ngIf="isReadOnly" class="badge-info">
+            {{request.body || '[Binary file not stored]'}}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Panel: Response Viewer -->
+  <div class="panel">
+    <div class="panel-header">
+      <div>Response Viewer</div>
+      <div style="display: flex; gap: 12px" *ngIf="response">
+        <span class="status-badge" [ngClass]="getResponseStatusClass()">Status: {{response.status}}</span>
+        <span class="status-badge" style="color: var(--text-secondary); border: 1px solid var(--border-color);">Time: {{response.time}}ms</span>
+      </div>
+    </div>
+    
+    <div class="panel-content">
+      <div *ngIf="!response && !loading" class="empty-state">
+        Hit Send to view response.
+      </div>
+      <div *ngIf="loading" class="empty-state">
+        Loading...
+      </div>
+
+      <div *ngIf="response && !loading">
+        <div class="tabs">
+          <div class="tab" [class.active]="activeResponseTab === 'body'" (click)="activeResponseTab = 'body'">Body</div>
+          <div class="tab" [class.active]="activeResponseTab === 'headers'" (click)="activeResponseTab = 'headers'">Headers</div>
+        </div>
+
+        <div *ngIf="activeResponseTab === 'body'">
+          <div class="code-block">{{ formattedResponseBody }}</div>
+        </div>
+
+        <div *ngIf="activeResponseTab === 'headers'">
+          <div class="code-block header-list">
+             <div class="header-item" *ngFor="let k of objectKeys(response.headers)">
+               <div class="header-key">{{k}}</div>
+               <div class="header-value">{{response.headers[k]}}</div>
+             </div>
+             <div *ngIf="objectKeys(response.headers).length === 0" style="color: var(--text-secondary)">No headers available.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
